@@ -32,7 +32,17 @@ type Conversation = {
   id: string;
   lead_id?: string | null;
   channel?: string | null;
+  session_id?: string | null;
+  lead_name?: string | null;
+  lead_phone?: string | null;
+  lead_email?: string | null;
+  property_type?: string | null;
+  location?: string | null;
+  budget?: string | null;
+  requirements?: string | null;
+  status?: string | null;
   created_at: string;
+  updated_at?: string | null;
   leads?: {
     name?: string | null;
     phone?: string | null;
@@ -82,7 +92,17 @@ export default function ConversationsPage() {
         id,
         lead_id,
         channel,
+        session_id,
+        lead_name,
+        lead_phone,
+        lead_email,
+        property_type,
+        location,
+        budget,
+        requirements,
+        status,
         created_at,
+        updated_at,
         leads (
           name,
           phone,
@@ -202,7 +222,7 @@ export default function ConversationsPage() {
                     <th className="p-3 text-left text-sm font-medium">Visitor</th>
                     <th className="p-3 text-left text-sm font-medium">Phone</th>
                     <th className="p-3 text-left text-sm font-medium">Email</th>
-                    <th className="p-3 text-left text-sm font-medium">Property</th>
+                    <th className="p-3 text-left text-sm font-medium">Project Type</th>
                     <th className="p-3 text-left text-sm font-medium">Budget</th>
                     <th className="p-3 text-left text-sm font-medium">Last Message</th>
                     <th className="p-3 text-left text-sm font-medium">Created</th>
@@ -249,7 +269,7 @@ export default function ConversationsPage() {
                             {formatDate(conversation.created_at)}
                           </td>
                           <td className="p-3 text-sm text-muted-foreground">
-                            {formatDate(lastMessage?.created_at || conversation.created_at)}
+                            {formatDate(conversation.updated_at || lastMessage?.created_at || conversation.created_at)}
                           </td>
                           <td className="p-3">
                             <Badge variant="secondary" className="capitalize">
@@ -300,7 +320,7 @@ export default function ConversationsPage() {
                     <DetailItem icon={<Mail className="h-3.5 w-3.5" />} value={details.email} />
                     <DetailItem icon={<Home className="h-3.5 w-3.5" />} value={formatProperty(details.propertyType)} />
                     <DetailItem icon={<IndianRupee className="h-3.5 w-3.5" />} value={formatBudget(details.budget)} />
-                    <DetailItem icon={<Clock className="h-3.5 w-3.5" />} value={formatDate(getLastMessage(selectedConversation)?.created_at || selectedConversation.created_at)} />
+                    <DetailItem icon={<Clock className="h-3.5 w-3.5" />} value={formatDate(selectedConversation.updated_at || getLastMessage(selectedConversation)?.created_at || selectedConversation.created_at)} />
                   </div>
                   {details.requirements && (
                     <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
@@ -389,14 +409,14 @@ function getConversationDetails(conversation: Conversation) {
   const project = (Array.isArray(projectRelation) ? projectRelation[0] : projectRelation) || {};
 
   return {
-    name: conversation.leads?.name || "",
-    phone: conversation.leads?.phone || "",
-    email: conversation.leads?.email || "",
-    propertyType: project.property_type || "",
-    location: project.location || conversation.leads?.city || "",
-    budget: project.budget || "",
-    requirements: project.requirements || "",
-    status: conversation.leads?.status || "open",
+    name: conversation.lead_name || conversation.leads?.name || "",
+    phone: conversation.lead_phone || conversation.leads?.phone || "",
+    email: conversation.lead_email || conversation.leads?.email || "",
+    propertyType: conversation.property_type || project.property_type || "",
+    location: conversation.location || project.location || conversation.leads?.city || "",
+    budget: conversation.budget || project.budget || "",
+    requirements: conversation.requirements || project.requirements || "",
+    status: conversation.status || conversation.leads?.status || "open",
   };
 }
 
