@@ -27,6 +27,7 @@ import {
   BookOpen,
   Phone,
   FileText,
+  MessageSquare,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { User } from "@/lib/types";
@@ -36,6 +37,7 @@ const navigation = [
   { name: "Leads", href: "/dashboard/leads", icon: Users },
   { name: "New Lead", href: "/dashboard/leads/new", icon: Plus },
   { name: "Consultations", href: "/dashboard/consultations", icon: Calendar },
+  { name: "Conversations", href: "/dashboard/conversations", icon: MessageSquare },
   { name: "Voice", href: "/dashboard/voice", icon: Phone },
   { name: "Brochures", href: "/dashboard/brochures", icon: FileText },
   { name: "Knowledge", href: "/dashboard/knowledge", icon: BookOpen },

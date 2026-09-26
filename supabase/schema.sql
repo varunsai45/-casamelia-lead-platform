@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS lead_projects (
   project_name TEXT,
   location TEXT,
   possession_date TEXT,
-  budget TEXT CHECK (budget IN ('10L_50L', '50L_1Cr', '1Cr_3Cr', '3Cr_10Cr', '10Cr_plus')),
+  budget TEXT,
   timeline_months INTEGER,
   style_preference TEXT,
   num_rooms INTEGER,
@@ -88,16 +88,26 @@ CREATE TABLE IF NOT EXISTS lead_documents (
 -- Conversations table
 CREATE TABLE IF NOT EXISTS conversations (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'voice', 'manual', 'email')),
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  lead_id UUID REFERENCES leads(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'voice', 'manual', 'email', 'website')),
+  session_id TEXT,
+  lead_name TEXT,
+  lead_phone TEXT,
+  lead_email TEXT,
+  property_type TEXT,
+  location TEXT,
+  budget TEXT,
+  requirements TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Conversation Messages table
 CREATE TABLE IF NOT EXISTS conversation_messages (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  sender TEXT NOT NULL CHECK (sender IN ('ai', 'customer', 'agent')),
+  sender TEXT NOT NULL CHECK (sender IN ('ai', 'customer', 'agent', 'visitor', 'assistant', 'admin')),
   content TEXT NOT NULL,
   metadata JSONB,
   created_at TIMESTAMPTZ DEFAULT NOW()
@@ -203,10 +213,14 @@ CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
 CREATE INDEX IF NOT EXISTS idx_leads_source ON leads(source);
 CREATE INDEX IF NOT EXISTS idx_leads_assigned ON leads(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_website_session_unique ON leads(notes) WHERE source = 'website' AND notes IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_lead_projects_lead ON lead_projects(lead_id);
 CREATE INDEX IF NOT EXISTS idx_lead_documents_lead ON lead_documents(lead_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_lead ON conversations(lead_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_session ON conversations(session_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation ON conversation_messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_created_at ON conversation_messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_consultations_lead ON consultations(lead_id);
 CREATE INDEX IF NOT EXISTS idx_consultations_scheduled ON consultations(scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_lead ON activity_logs(lead_id);

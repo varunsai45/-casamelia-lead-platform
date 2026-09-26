@@ -99,16 +99,26 @@ export interface LeadDocument {
 
 export interface Conversation {
   id: string;
-  lead_id: string;
-  channel: "whatsapp" | "voice" | "manual" | "email";
+  lead_id?: string;
+  channel: "whatsapp" | "voice" | "manual" | "email" | "website";
+  session_id?: string;
+  lead_name?: string;
+  lead_phone?: string;
+  lead_email?: string;
+  property_type?: string;
+  location?: string;
+  budget?: string;
+  requirements?: string;
+  status?: string;
   messages: ConversationMessage[];
   created_at: string;
+  updated_at?: string;
 }
 
 export interface ConversationMessage {
   id: string;
   conversation_id: string;
-  sender: "ai" | "customer" | "agent";
+  sender: "ai" | "customer" | "agent" | "visitor" | "assistant" | "admin";
   content: string;
   timestamp: string;
   metadata?: Record<string, unknown>;

@@ -58,8 +58,13 @@ export async function GET(request: NextRequest) {
   const messagesEl = document.getElementById('messages');
   const inputEl = document.getElementById('input');
   const sendBtn = document.getElementById('sendBtn');
+  const greeting = "Hi! Welcome to Casamelia International. I'm your AI design assistant. Tell me about your project and I'll help find the perfect interior solution for you!";
 
   let leadInfo = {};
+
+  function clearMessages() {
+    messagesEl.innerHTML = '';
+  }
 
   function addMessage(text, isUser) {
     const div = document.createElement('div');
@@ -69,10 +74,50 @@ export async function GET(request: NextRequest) {
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
+  function setInputState(enabled) {
+    inputEl.disabled = !enabled;
+    sendBtn.disabled = !enabled;
+  }
+
+  function mergeLeadInfo(nextLeadInfo) {
+    if (!nextLeadInfo) return;
+    leadInfo = Object.assign({}, leadInfo, nextLeadInfo);
+  }
+
+  async function restoreConversation() {
+    setInputState(false);
+    try {
+      const res = await fetch(API_URL + '?sessionId=' + encodeURIComponent(sessionId), {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to load chat');
+      }
+
+      mergeLeadInfo(data.conversation);
+      clearMessages();
+
+      if (data.messages && data.messages.length) {
+        data.messages.forEach(function(msg) {
+          addMessage(msg.message, msg.sender === 'visitor');
+        });
+      } else {
+        addMessage(greeting, false);
+      }
+    } catch {
+      clearMessages();
+      addMessage("Sorry, chat history is temporarily unavailable. You can still send a message and we'll try again.", false);
+    }
+    setInputState(true);
+    inputEl.focus();
+  }
+
   async function sendMessage(text) {
     addMessage(text, true);
-    inputEl.disabled = true;
-    sendBtn.disabled = true;
+    setInputState(false);
 
     try {
       const res = await fetch(API_URL, {
@@ -81,21 +126,18 @@ export async function GET(request: NextRequest) {
         body: JSON.stringify({ message: text, sessionId, leadInfo }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to send message');
+      }
       if (data.reply) {
         addMessage(data.reply, false);
-        if (data.reply.toLowerCase().includes('whatsapp') && data.reply.includes('number')) {
-          const match = data.reply.match(/\\d{10}/);
-          if (match) {
-            leadInfo.phone = match[0];
-          }
-        }
+        mergeLeadInfo(data.leadInfo);
       }
     } catch {
-      addMessage("Sorry, I couldn't connect. Please try again.", false);
+      addMessage("Sorry, I couldn't save or send that message right now. Please try again.", false);
     }
 
-    inputEl.disabled = false;
-    sendBtn.disabled = false;
+    setInputState(true);
     inputEl.focus();
   }
 
@@ -112,6 +154,8 @@ export async function GET(request: NextRequest) {
       inputEl.value = '';
     }
   });
+
+  restoreConversation();
 })();
 </script>
 </body>
