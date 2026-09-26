@@ -25,6 +25,18 @@ type ConversationMessage = {
   conversation_id: string;
   sender: "ai" | "customer" | "agent" | "visitor" | "assistant" | "admin";
   content: string;
+  metadata?: {
+    leadInfo?: {
+      timeline?: string;
+      name?: string;
+      phone?: string;
+      email?: string;
+      property_type?: string;
+      location?: string;
+      budget?: string;
+      requirements?: string;
+    };
+  } | null;
   created_at: string;
 };
 
@@ -53,11 +65,13 @@ type Conversation = {
       property_type?: string | null;
       location?: string | null;
       budget?: string | null;
+      timeline_months?: number | null;
       requirements?: string | null;
     }[] | {
       property_type?: string | null;
       location?: string | null;
       budget?: string | null;
+      timeline_months?: number | null;
       requirements?: string | null;
     } | null;
   } | null;
@@ -113,6 +127,7 @@ export default function ConversationsPage() {
             property_type,
             location,
             budget,
+            timeline_months,
             requirements
           )
         ),
@@ -121,6 +136,7 @@ export default function ConversationsPage() {
           conversation_id,
           sender,
           content,
+          metadata,
           created_at
         )
       `)
@@ -153,6 +169,7 @@ export default function ConversationsPage() {
         details.propertyType,
         details.location,
         details.budget,
+        details.timeline,
         details.status,
         lastMessage,
       ]
@@ -204,7 +221,7 @@ export default function ConversationsPage() {
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search by name, phone, email, budget, status, or last message..."
+              placeholder="Search by name, phone, email, budget, timeline, status, or last message..."
               className="pl-9"
             />
           </div>
@@ -227,13 +244,14 @@ export default function ConversationsPage() {
                     <th className="p-3 text-left text-sm font-medium">Last Message</th>
                     <th className="p-3 text-left text-sm font-medium">Created</th>
                     <th className="p-3 text-left text-sm font-medium">Last Activity</th>
+                    <th className="p-3 text-left text-sm font-medium">Timeline</th>
                     <th className="p-3 text-left text-sm font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredConversations.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-10 text-center text-muted-foreground">
+                      <td colSpan={11} className="py-10 text-center text-muted-foreground">
                         No conversations found
                       </td>
                     </tr>
@@ -271,6 +289,7 @@ export default function ConversationsPage() {
                           <td className="p-3 text-sm text-muted-foreground">
                             {formatDate(conversation.updated_at || lastMessage?.created_at || conversation.created_at)}
                           </td>
+                          <td className="p-3 text-sm">{details.timeline || "-"}</td>
                           <td className="p-3">
                             <Badge variant="secondary" className="capitalize">
                               {details.status || "open"}
@@ -321,6 +340,7 @@ export default function ConversationsPage() {
                     <DetailItem icon={<Home className="h-3.5 w-3.5" />} value={formatProperty(details.propertyType)} />
                     <DetailItem icon={<IndianRupee className="h-3.5 w-3.5" />} value={formatBudget(details.budget)} />
                     <DetailItem icon={<Clock className="h-3.5 w-3.5" />} value={formatDate(selectedConversation.updated_at || getLastMessage(selectedConversation)?.created_at || selectedConversation.created_at)} />
+                    <DetailItem icon={<Clock className="h-3.5 w-3.5" />} value={details.timeline} />
                   </div>
                   {details.requirements && (
                     <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
@@ -407,17 +427,36 @@ function getLastMessage(conversation: Conversation) {
 function getConversationDetails(conversation: Conversation) {
   const projectRelation = conversation.leads?.lead_projects;
   const project = (Array.isArray(projectRelation) ? projectRelation[0] : projectRelation) || {};
+  const metadataLeadInfo = getLatestMetadataLeadInfo(conversation);
 
   return {
-    name: conversation.lead_name || conversation.leads?.name || "",
-    phone: conversation.lead_phone || conversation.leads?.phone || "",
-    email: conversation.lead_email || conversation.leads?.email || "",
-    propertyType: conversation.property_type || project.property_type || "",
-    location: conversation.location || project.location || conversation.leads?.city || "",
-    budget: conversation.budget || project.budget || "",
-    requirements: conversation.requirements || project.requirements || "",
+    name: conversation.lead_name || metadataLeadInfo.name || conversation.leads?.name || "",
+    phone: conversation.lead_phone || metadataLeadInfo.phone || conversation.leads?.phone || "",
+    email: conversation.lead_email || metadataLeadInfo.email || conversation.leads?.email || "",
+    propertyType: conversation.property_type || metadataLeadInfo.property_type || project.property_type || "",
+    location: conversation.location || metadataLeadInfo.location || project.location || conversation.leads?.city || "",
+    budget: conversation.budget || metadataLeadInfo.budget || project.budget || "",
+    requirements: conversation.requirements || metadataLeadInfo.requirements || project.requirements || "",
+    timeline: metadataLeadInfo.timeline || formatTimelineMonths(project.timeline_months),
     status: conversation.status || conversation.leads?.status || "open",
   };
+}
+
+function getLatestMetadataLeadInfo(conversation: Conversation) {
+  const messages = conversation.conversation_messages || [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const leadInfo = messages[index]?.metadata?.leadInfo;
+    if (leadInfo) return leadInfo;
+  }
+  return {};
+}
+
+function formatTimelineMonths(value?: number | null) {
+  if (!value) return "";
+  if (value <= 3) return "Within 3 months";
+  if (value <= 6) return "3 - 6 months";
+  if (value <= 12) return "6 - 12 months";
+  return "After 12 months";
 }
 
 function formatProperty(value?: string | null) {

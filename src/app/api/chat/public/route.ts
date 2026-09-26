@@ -42,6 +42,7 @@ type StoredMessage = {
   conversation_id: string;
   sender: string;
   content: string;
+  metadata?: Record<string, unknown> | null;
   created_at: string;
 };
 
@@ -53,12 +54,14 @@ type LeadInfo = {
   location?: string;
   budget?: string;
   requirements?: string;
+  timeline?: string;
 };
 
 type LeadProject = {
   property_type?: string | null;
   location?: string | null;
   budget?: string | null;
+  timeline_months?: number | null;
   requirements?: string | null;
 };
 
@@ -116,6 +119,10 @@ function normalizeSessionId(value: unknown) {
 function normalizeConversationId(value: unknown) {
   if (typeof value !== "string") return "";
   return value.replace(/[^a-fA-F0-9-]/g, "").slice(0, 60);
+}
+
+function normalizeSender(value: unknown) {
+  return value === "customer" || value === "visitor" ? "customer" : "ai";
 }
 
 function checkRateLimit(key: string) {
@@ -194,10 +201,19 @@ function getConversationLeadInfo(conversation: ConversationRow): LeadInfo {
     phone: conversation.lead_phone || conversation.leads?.phone || undefined,
     email: conversation.lead_email || conversation.leads?.email || undefined,
     property_type: conversation.property_type || undefined,
-    location: conversation.location || conversation.leads?.city || undefined,
+    location: conversation.location || undefined,
     budget: conversation.budget || undefined,
     requirements: conversation.requirements || undefined,
   };
+}
+
+function getTimelineFromMessages(messages: StoredMessage[] = []) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const metadata = messages[index]?.metadata;
+    const leadInfo = metadata && typeof metadata === "object" ? (metadata.leadInfo as LeadInfo | undefined) : undefined;
+    if (leadInfo?.timeline) return leadInfo.timeline;
+  }
+  return undefined;
 }
 
 async function getOrCreateLead(sessionId: string, leadInfo: LeadInfo = {}) {
@@ -214,6 +230,7 @@ async function getOrCreateLead(sessionId: string, leadInfo: LeadInfo = {}) {
         property_type,
         location,
         budget,
+        timeline_months,
         requirements
       )
     `)
@@ -250,6 +267,7 @@ async function getOrCreateLead(sessionId: string, leadInfo: LeadInfo = {}) {
           property_type,
           location,
           budget,
+          timeline_months,
           requirements
         )
       `)
@@ -321,8 +339,6 @@ async function getLatestConversation(leadId: string) {
 }
 
 async function createConversation(lead: any, sessionId: string, leadInfo: LeadInfo = {}) {
-  const budget = normalizeBudgetRange(leadInfo.budget) || leadInfo.budget || null;
-
   const { data: conversation, error: conversationError } = await supabase
     .from("conversations")
     .insert({
@@ -333,8 +349,8 @@ async function createConversation(lead: any, sessionId: string, leadInfo: LeadIn
       lead_phone: leadInfo.phone || lead.phone || null,
       lead_email: leadInfo.email || lead.email || null,
       property_type: leadInfo.property_type || null,
-      location: leadInfo.location || lead.city || null,
-      budget,
+      location: leadInfo.location || null,
+      budget: leadInfo.budget || null,
       requirements: leadInfo.requirements || null,
       status: "open",
       updated_at: new Date().toISOString(),
@@ -382,6 +398,16 @@ function toLeadProjectType(projectType?: string) {
   return supportedTypes.includes(projectType) ? projectType : null;
 }
 
+function timelineToMonths(timeline?: string) {
+  if (!timeline) return null;
+  const lower = timeline.toLowerCase();
+  if (lower.includes("within 3")) return 3;
+  if (lower.includes("3 - 6") || lower.includes("3-6")) return 6;
+  if (lower.includes("6 - 12") || lower.includes("6-12")) return 12;
+  if (lower.includes("after 12")) return 18;
+  return null;
+}
+
 async function updateLeadDetails(conversation: { id: string; lead_id?: string | null }, leadInfo: LeadInfo) {
   const updates = Object.fromEntries(Object.entries(leadInfo).filter(([, value]) => Boolean(value)));
   if (Object.keys(updates).length === 0 || !conversation.lead_id) return;
@@ -406,7 +432,7 @@ async function updateLeadDetails(conversation: { id: string; lead_id?: string | 
       lead_email: leadInfo.email || undefined,
       property_type: leadInfo.property_type || undefined,
       location: leadInfo.location || undefined,
-      budget: normalizeBudgetRange(leadInfo.budget) || leadInfo.budget || undefined,
+      budget: leadInfo.budget || undefined,
       requirements: leadInfo.requirements || undefined,
       status: "open",
       updated_at: new Date().toISOString(),
@@ -417,7 +443,8 @@ async function updateLeadDetails(conversation: { id: string; lead_id?: string | 
     lead_id: conversation.lead_id,
     property_type: toLeadProjectType(leadInfo.property_type),
     location: leadInfo.location || null,
-    budget: normalizeBudgetRange(leadInfo.budget),
+    budget: leadInfo.budget || null,
+    timeline_months: timelineToMonths(leadInfo.timeline),
     requirements: leadInfo.requirements || null,
     updated_at: new Date().toISOString(),
   };
@@ -452,6 +479,7 @@ function toApiMessage(message: StoredMessage) {
     conversation_id: message.conversation_id,
     sender: message.sender === "customer" ? "visitor" : message.sender === "ai" ? "assistant" : message.sender,
     message: message.content,
+    metadata: message.metadata || null,
     timestamp: message.created_at,
   };
 }
@@ -465,6 +493,7 @@ function buildContextLines(leadInfo: LeadInfo) {
   if (leadInfo.property_type) contextParts.push(`Current project type: ${leadInfo.property_type}`);
   if (leadInfo.budget) contextParts.push(`Budget: ${leadInfo.budget}`);
   if (leadInfo.requirements) contextParts.push(`Requirements: ${leadInfo.requirements}`);
+  if (leadInfo.timeline) contextParts.push(`Timeline: ${leadInfo.timeline}`);
   return contextParts;
 }
 
@@ -474,6 +503,41 @@ function getLeadIdentity(leadInfo: LeadInfo = {}): LeadInfo {
     phone: leadInfo.phone,
     email: leadInfo.email,
   };
+}
+
+async function saveGuidedMessages(
+  conversation: ConversationRow,
+  messages: { sender?: unknown; message?: unknown; content?: unknown }[],
+  leadInfo: LeadInfo,
+  status?: string
+) {
+  await updateLeadDetails(conversation, leadInfo);
+
+  if (status && conversation.id) {
+    await supabase
+      .from("conversations")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", conversation.id);
+  }
+
+  const rows = messages
+    .map((message) => ({
+      conversation_id: conversation.id,
+      sender: normalizeSender(message.sender),
+      content: sanitizeText(message.message || message.content),
+      metadata: { leadInfo },
+    }))
+    .filter((message) => message.content);
+
+  if (rows.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("conversation_messages")
+    .insert(rows)
+    .select("id, conversation_id, sender, content, metadata, created_at");
+
+  if (error) throw error;
+  return data || [];
 }
 
 function requestsUnperformedAction(message: string) {
@@ -507,25 +571,30 @@ export async function GET(request: NextRequest) {
     const conversation = await getOrCreateConversation(sessionId, conversationId);
     const { data: messages, error: messagesError } = await supabase
       .from("conversation_messages")
-      .select("id, conversation_id, sender, content, created_at")
+      .select("id, conversation_id, sender, content, metadata, created_at")
       .eq("conversation_id", conversation.id)
       .order("created_at", { ascending: true });
 
     if (messagesError) throw messagesError;
 
     const storedLeadInfo = getConversationLeadInfo(conversation);
+    const restoredLeadInfo = {
+      ...storedLeadInfo,
+      timeline: getTimelineFromMessages((messages || []) as StoredMessage[]),
+    };
 
     return json({
       conversation: {
         conversation_id: conversation.id,
         visitor_id: sessionId,
-        name: storedLeadInfo.name,
-        phone: storedLeadInfo.phone,
-        email: storedLeadInfo.email,
-        property_type: storedLeadInfo.property_type,
-        location: storedLeadInfo.location,
-        budget: storedLeadInfo.budget,
-        requirements: storedLeadInfo.requirements,
+        name: restoredLeadInfo.name,
+        phone: restoredLeadInfo.phone,
+        email: restoredLeadInfo.email,
+        property_type: restoredLeadInfo.property_type,
+        location: restoredLeadInfo.location,
+        budget: restoredLeadInfo.budget,
+        requirements: restoredLeadInfo.requirements,
+        timeline: restoredLeadInfo.timeline,
         status: conversation.status || conversation.leads?.status || "open",
         created_at: conversation.created_at,
         updated_at: messages?.[messages.length - 1]?.created_at || conversation.updated_at || conversation.created_at,
@@ -562,7 +631,27 @@ export async function POST(request: NextRequest) {
       ...incomingLeadInfo,
     });
 
-    if (isNewConversation || !message) {
+    if (isNewConversation) {
+      return json({ conversationId: conversation.id, leadInfo });
+    }
+
+    if (body.action === "save_guided_messages") {
+      const guidedLeadInfo = { ...getConversationLeadInfo(conversation), ...(body.leadInfo || {}) };
+      const savedMessages = await saveGuidedMessages(
+        conversation,
+        Array.isArray(body.messages) ? body.messages : [],
+        guidedLeadInfo,
+        typeof body.status === "string" ? body.status : undefined
+      );
+
+      return json({
+        conversationId: conversation.id,
+        leadInfo: guidedLeadInfo,
+        messages: savedMessages.map(toApiMessage),
+      });
+    }
+
+    if (!message) {
       return json({ conversationId: conversation.id, leadInfo });
     }
 
@@ -638,10 +727,10 @@ export async function POST(request: NextRequest) {
     const { data: savedMessages, error: saveError } = await supabase
       .from("conversation_messages")
       .insert([
-        { conversation_id: conversation.id, sender: "customer", content: message },
-        { conversation_id: conversation.id, sender: "ai", content: aiReply },
+        { conversation_id: conversation.id, sender: "customer", content: message, metadata: { leadInfo } },
+        { conversation_id: conversation.id, sender: "ai", content: aiReply, metadata: { leadInfo } },
       ])
-      .select("id, conversation_id, sender, content, created_at");
+      .select("id, conversation_id, sender, content, metadata, created_at");
 
     if (saveError) throw saveError;
 
